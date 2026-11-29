@@ -4,7 +4,7 @@
       implementation with the real engine (aee 1.6.0, the engine the
       repo's requirements pin): `assessment.json`. Outcome recorded
       as-is; the claims sit at stage `created` under the draft cap.
-- [ ] T02 Phase 1 — preflight decision record (PF-01, PF-02): the
+- [x] T02 Phase 1 — preflight decision record (PF-01, PF-02): the
       runner's `preflight` operation checks in-scope requirement
       IDs, linked tests or approved non-test verification (read
       from the engine's links-check report), unresolved
