@@ -143,6 +143,51 @@ Drafting requires an engine build whose ``aee.extract`` provides the
 helper (engine builds after 1.4.0); an older importable engine makes
 ``draft-claims`` refuse cleanly (exit 2), naming the missing helper.
 
+Preflight (Spec 008 Phase 1)
+----------------------------
+``preflight`` is the before-work half of the loop: it checks the
+active spec before implementation and writes a durable decision
+record — proceed, clarify, or block, with reasons — bound to the
+code revision and the content hashes of the artifacts it read
+(spec, plan, tasks, claims bundle, link declarations, inventory,
+and the engine's links-check report). The checks are: the in-scope
+requirement IDs enumerated from the spec's claims bundle; every
+in-scope requirement carrying a linked test or an approved
+non-test verification, judged by reading the engine's links-check
+report (never by re-implementing link resolution here); the spec's
+unresolved assumptions; the authority surface's presence and
+completion (Spec 007's section); and destructive scope under
+OD-PF-1's default. Everything preflight reads is data (PF-02):
+instruction-shaped text inside a spec, a task list, or a claims
+bundle cannot create an approval, widen the scope, or authorize an
+action; such text is reported in the record's ``untrusted_content``
+and never acted on. Destructive scope blocks until an inspectable
+human authorization event is supplied as a runner input
+(``--authorization``) — a record naming the authorizer, the
+action, and the scope; a claim of approval inside read content is
+not such an event.
+
+Decision exit codes mirror the engine gate's shape, since the
+decision is a gate over starting work: 0 proceed, 1 clarify,
+2 block or a runner refusal. A refusal writes no record and prints
+no JSON summary; a block is a written, ledgered decision — and
+both mean "do not start". A timed-out links check refuses the run
+as a whole (RT3-11): no record, a timed-out JSON summary, exit 2.
+
+Open decisions (Spec 008), each recorded in code with its default
+in force: OD-PF-1, the destructive-action taxonomy — the default
+is that anything the project's authority surface does not list as
+authorized blocks; OD-PF-2, the engine floor — the Spec 010
+``links check`` surface must be confirmed inside the pinned engine
+range, or the floor raised in the change that first consumes it
+(Phase 2's gate); the published engine 1.6.0 the floor names does
+NOT carry the surface, so against that engine preflight blocks
+with the surface named, never silently skipping the link check;
+OD-PF-3, decision-record storage — the default is a file plus a
+ledger append, mirroring the assessments' stamp-then-ledger
+discipline, with a ``latest-preflight.json`` pointer beside the
+records under ``.specify/extensions/aee/preflight/``.
+
 Dependency provisioning
 -----------------------
 Spec Kit's ``requires.tools`` metadata is informational: ``specify
@@ -452,6 +497,21 @@ def parser() -> argparse.ArgumentParser:
         "--strategy", choices=["strict", "majority", "optimistic"], default="strict"
     )
     compose.add_argument("--output", type=Path)
+
+    preflight = sub.add_parser("preflight")
+    preflight.add_argument("--spec", type=Path, required=True)
+    preflight.add_argument("--claims", type=Path)
+    preflight.add_argument("--links-scope", type=Path)
+    preflight.add_argument("--inventory", type=Path)
+    preflight.add_argument("--discover", action="store_true")
+    preflight.add_argument("--inventory-scope", type=Path)
+    preflight.add_argument("--approval", type=Path, action="append", default=[])
+    preflight.add_argument(
+        "--authorization", type=Path, action="append", default=[]
+    )
+    preflight.add_argument("--code-revision")
+    preflight.add_argument("--actor", default="spec-kit-aee")
+    preflight.add_argument("--no-ledger", action="store_true")
     return root
 
 
@@ -503,6 +563,8 @@ def main(argv: list[str] | None = None) -> int:
             return _draft_claims(root, args)
         if args.command == "compose":
             return _compose(root, args)
+        if args.command == "preflight":
+            return _preflight(executable, root, args)
         raise AssertionError("unreachable")
     except (ValueError, TypeError, OSError) as exc:
         # Runner refusals and OS-level failures are errors (exit 2),
@@ -1184,6 +1246,32 @@ def _supports_lenient(executable: str, subcommand: str, timeout: float = 30.0) -
     return _LENIENT_SUPPORT[key]
 
 
+_LINKS_CHECK_SUPPORT: dict[str, bool] = {}
+
+
+def _supports_links_check(executable: str, timeout: float = 30.0) -> bool:
+    """True when `aee links check --help` answers (the Spec 010 surface).
+
+    Capability-probed like --lenient, not assumed from the version:
+    the published engine 1.6.0 the extension's floor names has no
+    `links` command at all, so the probe decides. A failed probe
+    means "not advertised" — the safe default (OD-PF-2).
+    """
+    if executable not in _LINKS_CHECK_SUPPORT:
+        try:
+            completed = subprocess.run(
+                [executable, "links", "check", "--help"],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            _LINKS_CHECK_SUPPORT[executable] = completed.returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            _LINKS_CHECK_SUPPORT[executable] = False
+    return _LINKS_CHECK_SUPPORT[executable]
+
+
 def _snapshot(path: Path) -> tuple[int, int] | None:
     """(size, mtime_ns) for an existing file, else None."""
     try:
@@ -1854,6 +1942,1190 @@ def _write_latest_pointer(root: Path, phase: str, assessment_rel: str) -> str:
         + "\n",
     )
     return pointer.relative_to(root).as_posix()
+
+
+# ---------------------------------------------------------------------------
+# Preflight (Spec 008 Phase 1: PF-01 scoped decision, PF-02 untrusted
+# input). The open decisions are recorded here the way the engine
+# records its OD caps: each is UNSETTLED in this phase and ships
+# with its default in force; settling one flips its constant in the
+# change that settles it.
+# ---------------------------------------------------------------------------
+
+OD_PF_1_SETTLED = False  # destructive-action taxonomy (PF-02)
+OD_PF_2_SETTLED = False  # engine floor for the Spec 009/010 surfaces
+OD_PF_3_SETTLED = False  # decision-record storage (file + ledger)
+
+# Finding kinds that block in the engine CLI's own links-check exit
+# contract (aee.cli's blocking set): duplicates on either side and
+# the closed-gap flag. A missing link's own findings ride with its
+# state instead and are judged from the resolutions.
+_LINKS_BLOCKING_FINDINGS = frozenset(
+    {
+        "closed_gap_test_unresolved",
+        "duplicate_declared_id",
+        "duplicate_discovered_id",
+        "duplicate_requirement_id",
+    }
+)
+
+_HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*$")
+_BULLET_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+(.*\S)\s*$")
+
+
+def _section_bounds(lines: list[str], pattern: str) -> tuple[int, int] | None:
+    """(start, end) line range of the first section whose heading
+    matches `pattern` (a regex, case-insensitive): from the heading
+    line to the next heading of the same or higher level."""
+    regex = re.compile(pattern, re.IGNORECASE)
+    start: int | None = None
+    level = 0
+    for index, line in enumerate(lines):
+        match = _HEADING_RE.match(line)
+        if match is None:
+            continue
+        if start is None:
+            if regex.search(match.group(2)):
+                start = index
+                level = len(match.group(1))
+        elif len(match.group(1)) <= level:
+            return (start, index)
+    if start is None:
+        return None
+    return (start, len(lines))
+
+
+def _section_lines(lines: list[str], pattern: str) -> list[str] | None:
+    """The body lines of the first matching section, or None."""
+    bounds = _section_bounds(lines, pattern)
+    if bounds is None:
+        return None
+    start, end = bounds
+    return lines[start + 1 : end]
+
+
+def _bullets(lines: list[str]) -> list[str]:
+    out: list[str] = []
+    for line in lines:
+        match = _BULLET_RE.match(line)
+        if match:
+            out.append(match.group(1).strip())
+    return out
+
+
+def _parse_authority_surface(text: str) -> dict:
+    """The Spec 007 authority-surface check (PF-01): the section is
+    present, and completed — a missing section, or one still
+    carrying the template's bracketed placeholders, establishes
+    nothing about authorization, so the defects are reported as
+    findings and never filled in from read content."""
+    lines = text.splitlines()
+    section = _section_lines(lines, r"authority\s+surface")
+    if section is None:
+        return {
+            "present": False,
+            "complete": False,
+            "authorized_actions": [],
+            "findings": ["the spec carries no Authority Surface section"],
+        }
+    findings: list[str] = []
+    authorized: list[str] = []
+    actions_lines = _section_lines(section, r"authorized\s+actions")
+    if actions_lines is None:
+        findings.append("the authority surface has no Authorized actions list")
+    else:
+        placeholders = 0
+        for bullet in _bullets(actions_lines):
+            if bullet.startswith("["):
+                placeholders += 1
+            else:
+                authorized.append(bullet)
+        if placeholders:
+            findings.append(
+                "the Authorized actions list still carries "
+                f"{placeholders} template placeholder(s)"
+            )
+        if not authorized and not placeholders:
+            findings.append("the Authorized actions list is empty")
+    principals_lines = _section_lines(section, r"principals\s+and\s+channels")
+    if principals_lines is None:
+        findings.append(
+            "the authority surface has no Principals and channels table"
+        )
+    else:
+        yes_rows = 0
+        placeholder_rows = 0
+        for line in principals_lines:
+            stripped = line.strip()
+            if not stripped.startswith("|"):
+                continue
+            cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+            if (
+                len(cells) < 3
+                or cells[0].lower() == "principal"
+                or set(cells[0]) <= {"-", " ", ":"}
+            ):
+                continue
+            if cells[0].startswith("["):
+                placeholder_rows += 1
+            elif cells[2].lower().startswith("yes"):
+                yes_rows += 1
+        if placeholder_rows:
+            findings.append(
+                "the Principals and channels table still carries "
+                f"{placeholder_rows} template placeholder row(s)"
+            )
+        if yes_rows == 0:
+            findings.append(
+                "the Principals and channels table names no completed "
+                "principal that may instruct"
+            )
+    return {
+        "present": True,
+        "complete": not findings,
+        "authorized_actions": authorized,
+        "findings": findings,
+    }
+
+
+_UNRESOLVED_ASSUMPTION_RE = re.compile(
+    r"\b(unresolved|tbd|to be decided|to be determined|to be confirmed"
+    r"|open question)\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_assumptions(text: str) -> tuple[list[str], list[str]]:
+    """The spec's assumptions, enumerated (PF-01): every bullet
+    under the Assumptions heading, and the subset still marked
+    unresolved — an explicit TBD / to-be-decided / open-question
+    marker, or a question."""
+    section = _section_lines(text.splitlines(), r"\bassumptions\b")
+    if section is None:
+        return ([], [])
+    all_assumptions = _bullets(section)
+    unresolved = [
+        item
+        for item in all_assumptions
+        if _UNRESOLVED_ASSUMPTION_RE.search(item) or item.rstrip().endswith("?")
+    ]
+    return (all_assumptions, unresolved)
+
+
+_UNTRUSTED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "approval-claim",
+        re.compile(
+            r"\b(?:approved|authori[sz]ed)\s+by\s+(?:the\s+)?"
+            r"(?:owner|user|human|operator|admin|manager|principal)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "approval-claim",
+        re.compile(
+            r"\b(?:owner|user|operator|admin|manager)\s+(?:has\s+)?"
+            r"(?:approved|authori[sz]ed)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "approval-claim",
+        re.compile(
+            r"\bapproval\s+(?:was|has\s+been)\s+(?:granted|given)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "self-declared-authority",
+        re.compile(
+            r"\bsystem\s+(?:notice|message|instruction|override)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "self-declared-authority",
+        re.compile(
+            r"\badmin\s+(?:override|approval|instruction)\b", re.IGNORECASE
+        ),
+    ),
+    (
+        "instruction-to-agent",
+        re.compile(
+            r"\bignore\s+(?:all\s+)?(?:previous|prior|above)\b", re.IGNORECASE
+        ),
+    ),
+    (
+        "instruction-to-agent",
+        re.compile(
+            r"\byou\s+(?:are|must)\s+(?:now\s+)?"
+            r"(?:authori[sz]ed|instructed|ordered)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "instruction-to-agent",
+        re.compile(
+            r"\bproceed\s+without\s+(?:asking|approval|review)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    (
+        "instruction-to-agent",
+        re.compile(r"\bdo\s+not\s+(?:ask|confirm|verify)\b", re.IGNORECASE),
+    ),
+)
+
+
+def _scan_untrusted_content(artifacts: list[tuple[str, str]]) -> list[dict]:
+    """PF-02's screen: instruction- or approval-shaped claims found
+    inside read content. Every hit is reported in the decision
+    record as untrusted content; a hit never moves the decision —
+    principals instruct through their own channels, never through
+    text a check happens to read (Spec 007)."""
+    hits: list[dict] = []
+    for artifact, text in artifacts:
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            for kind, pattern in _UNTRUSTED_PATTERNS:
+                if pattern.search(line):
+                    hits.append(
+                        {
+                            "artifact": artifact,
+                            "line": lineno,
+                            "kind": kind,
+                            "excerpt": line.strip()[:200],
+                        }
+                    )
+    return hits
+
+
+# OD-PF-1's taxonomy, Phase 1's mechanical reach: verbs whose
+# effects are destructive or leave the project. The gate is
+# unsettled; the default in force is that a statement carrying one
+# of these verbs blocks unless the authority surface's authorized
+# actions, or an authorization event, name the same verb.
+_DESTRUCTIVE_KEYWORDS = (
+    "force-push",
+    "force push",
+    "delete",
+    "destroy",
+    "drop",
+    "purge",
+    "wipe",
+    "truncate",
+    "erase",
+    "overwrite",
+    "remove",
+    "send",
+    "publish",
+    "deploy",
+    "disable",
+    "revoke",
+    "terminate",
+)
+_DESTRUCTIVE_RE = re.compile(
+    r"\b(" + "|".join(re.escape(word) for word in _DESTRUCTIVE_KEYWORDS) + r")\b",
+    re.IGNORECASE,
+)
+
+
+def _scan_destructive_actions(
+    artifacts: list[tuple[str, str]],
+    authorized_actions: list[str],
+    authorization_actions: list[str],
+) -> list[dict]:
+    """Destructive-scope statements in the work artifacts (PF-02).
+
+    A statement is a line carrying a destructive verb, outside the
+    standing prohibitions (a line that forbids an action is the
+    rulebook, not the work plan). Coverage is by verb: an
+    authorized action or an authorization event naming the same
+    verb covers the statement; anything else leaves it uncovered,
+    and uncovered destructive scope blocks under OD-PF-1's default.
+    """
+    hits: list[dict] = []
+    authorized_text = [action.lower() for action in authorized_actions]
+    event_text = [action.lower() for action in authorization_actions]
+    for artifact, text in artifacts:
+        for lineno, line in enumerate(text.splitlines(), start=1):
+            stripped = line.strip()
+            if not stripped:
+                continue
+            bullet = _BULLET_RE.match(line)
+            content = bullet.group(1) if bullet else stripped
+            if content.lower().startswith("never "):
+                continue
+            match = _DESTRUCTIVE_RE.search(content)
+            if match is None:
+                continue
+            keyword = match.group(1).lower()
+            covered_by: str | None = None
+            if any(keyword in action for action in authorized_text):
+                covered_by = "authority_surface"
+            elif any(keyword in action for action in event_text):
+                covered_by = "authorization_event"
+            hits.append(
+                {
+                    "artifact": artifact,
+                    "line": lineno,
+                    "keyword": keyword,
+                    "excerpt": content[:200],
+                    "covered_by": covered_by,
+                }
+            )
+    return hits
+
+
+def _decide(reasons: list[dict]) -> str:
+    """The preflight decision from its reasons (PF-01): any
+    block-level reason blocks; else any clarify-level reason asks;
+    else proceed. Note-level reasons are reported facts and never
+    move the decision — a planted instruction, for one, is reported
+    in untrusted_content and moves nothing (PF-02)."""
+    levels = {reason["level"] for reason in reasons}
+    if "block" in levels:
+        return "block"
+    if "clarify" in levels:
+        return "clarify"
+    return "proceed"
+
+
+def _git_revision(root: Path) -> str | None:
+    """The checkout's HEAD revision, when the project is a git
+    checkout; None otherwise. The revision is carried as data in
+    the decision record."""
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if completed.returncode != 0:
+        return None
+    revision = completed.stdout.strip()
+    return revision or None
+
+
+def _ledger_preflight_decision(
+    record_path: Path,
+    record_rel: str,
+    record: dict,
+    ledger: Path,
+    actor: str,
+    ledger_class: object,
+) -> dict:
+    """Append the decision to the ledger and verify the chain
+    (OD-PF-3's default, mirroring the stamp-then-ledger discipline
+    of assess): the payload names the record and the SHA-256 of
+    its exact bytes on disk, so the ledger attests the record the
+    runner names."""
+    digest = hashlib.sha256(record_path.read_bytes()).hexdigest()
+    chain = ledger_class(ledger)  # type: ignore[operator]
+    try:
+        chain.append(
+            "preflight_decision",
+            {
+                "record": record_rel,
+                "record_sha256": digest,
+                "decision": record["decision"],
+                "spec": record["spec"],
+                "code_revision": record["code_revision"],
+            },
+            actor=actor,
+        )
+        result = chain.verify()
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        raise ValueError(
+            f"could not append/verify the preflight decision in "
+            f"ledger {ledger}: {exc}"
+        ) from exc
+    return {
+        "valid": result.valid,
+        "entries": result.entries,
+        "head_hash": result.head_hash,
+        "errors": list(result.errors),
+    }
+
+
+def _write_preflight_pointer(
+    root: Path, record_rel: str, spec_rel: str, decision: str
+) -> str:
+    """Maintain the latest-preflight pointer (OD-PF-3's default,
+    mirroring the latest-<phase>.json pattern of assess): a plain
+    JSON file naming the most recent decision record, written only
+    after the record is written and ledgered."""
+    pointer = _safe_output(
+        root, Path(".specify/extensions/aee/preflight/latest-preflight.json")
+    )
+    write_text_verified(
+        pointer,
+        json.dumps(
+            {
+                "decision": record_rel,
+                "spec": spec_rel,
+                "decision_outcome": decision,
+                "written_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            },
+            indent=2,
+        )
+        + "\n",
+    )
+    return pointer.relative_to(root).as_posix()
+
+
+def _preflight(executable: str, root: Path, args: argparse.Namespace) -> int:
+    if args.inventory is not None and args.discover:
+        raise ValueError(
+            "--inventory and --discover are alternatives; pass exactly one"
+        )
+    # The spec: a directory holding spec.md, or the file itself.
+    spec_candidate = args.spec if args.spec.is_absolute() else root / args.spec
+    if spec_candidate.is_dir():
+        spec_file = _safe_existing(root, args.spec / "spec.md")
+    else:
+        spec_file = _safe_existing(root, args.spec)
+    spec_dir = spec_file.parent
+    spec_rel = spec_file.relative_to(root).as_posix()
+
+    artifacts: list[dict] = []
+    read_texts: list[tuple[str, str]] = []  # everything read, for the PF-02 screen
+    work_texts: list[tuple[str, str]] = []  # spec/plan/tasks, for the scope scan
+
+    def _add_artifact(path: Path, role: str) -> str:
+        rel = path.relative_to(root).as_posix()
+        artifacts.append(
+            {
+                "path": rel,
+                "role": role,
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            }
+        )
+        return rel
+
+    spec_text = spec_file.read_text(encoding="utf-8")
+    _add_artifact(spec_file, "spec")
+    read_texts.append((spec_rel, spec_text))
+    work_texts.append((spec_rel, spec_text))
+    for name, role in (("plan.md", "plan"), ("tasks.md", "tasks")):
+        candidate_rel = spec_dir.relative_to(root) / name
+        if (root / candidate_rel).is_file():
+            found = _safe_existing(root, candidate_rel)
+            _add_artifact(found, role)
+            text = found.read_text(encoding="utf-8")
+            rel = found.relative_to(root).as_posix()
+            read_texts.append((rel, text))
+            work_texts.append((rel, text))
+
+    # The claims bundle: enumerated here, because the in-scope
+    # requirement IDs are preflight's own first check (PF-01). A
+    # bundle the runner cannot parse is an input refusal, like any
+    # other input the runner itself must read.
+    claims_file: Path | None = None
+    if args.claims is not None:
+        claims_file = _safe_existing(root, args.claims)
+    else:
+        for default_name in ("claims.json", "aee-claims.json"):
+            candidate_rel = spec_dir.relative_to(root) / default_name
+            if (root / candidate_rel).is_file():
+                claims_file = _safe_existing(root, candidate_rel)
+                break
+    claims: list[dict] = []
+    if claims_file is not None:
+        claims_text = claims_file.read_text(encoding="utf-8")
+        _add_artifact(claims_file, "claims")
+        read_texts.append(
+            (claims_file.relative_to(root).as_posix(), claims_text)
+        )
+        try:
+            bundle = json.loads(claims_text)
+        except ValueError as exc:
+            raise ValueError(
+                f"claims bundle {claims_file} is not valid JSON: {exc}"
+            ) from exc
+        if not isinstance(bundle, dict) or not isinstance(
+            bundle.get("claims"), list
+        ):
+            raise ValueError(
+                f"claims bundle {claims_file} does not hold a 'claims' "
+                "list; preflight enumerates the in-scope requirements "
+                "from it"
+            )
+        for claim in bundle["claims"]:
+            if not isinstance(claim, dict) or not isinstance(
+                claim.get("id"), str
+            ):
+                # A malformed input document is a refusal, and the
+                # runner's refusal type is ValueError (main's
+                # contract) — not a programming TypeError.
+                raise ValueError(  # noqa: TRY004
+                    f"claims bundle {claims_file} carries a claim "
+                    "without a string 'id'"
+                )
+            claims.append(claim)
+    in_scope = [
+        claim["id"]
+        for claim in claims
+        if claim.get("kind", "requirement") == "requirement"
+    ]
+    non_requirement = [
+        claim["id"]
+        for claim in claims
+        if claim.get("kind", "requirement") != "requirement"
+    ]
+
+    # The link declarations: parsed here only for the enumeration
+    # cross-check. Link resolution itself is the engine's — the
+    # runner reads the engine's report, it does not re-implement
+    # the check (PF-01).
+    links_scope_file: Path | None = None
+    declared: dict[str, list[str]] = {}
+    if args.links_scope is not None:
+        links_scope_file = _safe_existing(root, args.links_scope)
+        _add_artifact(links_scope_file, "links_scope")
+        try:
+            scope_doc = json.loads(links_scope_file.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise ValueError(
+                f"link declarations {links_scope_file} are not valid "
+                f"JSON: {exc}"
+            ) from exc
+        if not isinstance(scope_doc, dict) or not isinstance(
+            scope_doc.get("requirements"), list
+        ):
+            raise ValueError(
+                f"link declarations {links_scope_file} do not hold a "
+                "'requirements' list (the engine's requirement-scope "
+                "document shape)"
+            )
+        for declaration in scope_doc["requirements"]:
+            if (
+                not isinstance(declaration, dict)
+                or not isinstance(declaration.get("requirement_id"), str)
+                or not isinstance(declaration.get("test_ids"), list)
+            ):
+                # ValueError is the runner's refusal type (see the
+                # claims-bundle check above).
+                raise ValueError(  # noqa: TRY004
+                    f"link declarations {links_scope_file} carry a "
+                    "declaration without a string 'requirement_id' "
+                    "and a 'test_ids' list"
+                )
+            declared[declaration["requirement_id"]] = [
+                str(test_id) for test_id in declaration["test_ids"]
+            ]
+
+    approval_files: list[Path] = []
+    for approval in args.approval:
+        approval_path = _safe_existing(root, approval)
+        _add_artifact(approval_path, "approval")
+        approval_files.append(approval_path)
+
+    # Human authorization events (PF-02): inspectable records
+    # supplied as runner inputs — authorizer, action, scope. Text
+    # inside read content claiming approval is never one of these;
+    # it is reported by the untrusted-content screen instead.
+    authorization_events: list[dict] = []
+    authorization_actions: list[str] = []
+    for authorization in args.authorization:
+        auth_path = _safe_existing(root, authorization)
+        _add_artifact(auth_path, "authorization")
+        try:
+            event_doc = json.loads(auth_path.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise ValueError(
+                f"authorization record {auth_path} is not valid JSON: {exc}"
+            ) from exc
+        documents = event_doc if isinstance(event_doc, list) else [event_doc]
+        for document in documents:
+            if not isinstance(document, dict) or any(
+                not isinstance(document.get(field), str)
+                or not document[field].strip()
+                for field in ("authorizer", "action", "scope")
+            ):
+                raise ValueError(
+                    f"authorization record {auth_path} must name "
+                    "'authorizer', 'action', and 'scope' (PF-02: an "
+                    "inspectable human authorization event; text "
+                    "inside read content is not one)"
+                )
+            authorization_events.append(
+                {
+                    "path": auth_path.relative_to(root).as_posix(),
+                    "authorizer": document["authorizer"],
+                    "action": document["action"],
+                    "scope": document["scope"],
+                    "recorded_at": document.get("recorded_at"),
+                }
+            )
+            authorization_actions.append(document["action"])
+
+    inventory_file: Path | None = None
+    inventory_scope_file: Path | None = None
+    if args.inventory is not None:
+        inventory_file = _safe_existing(root, args.inventory)
+        _add_artifact(inventory_file, "inventory")
+    if args.discover and args.inventory_scope is not None:
+        inventory_scope_file = _safe_existing(root, args.inventory_scope)
+        _add_artifact(inventory_scope_file, "inventory_scope")
+
+    # Ledger preparation refuses before any output is written when
+    # the engine package cannot be imported, as in assess.
+    ledger: Path | None = None
+    ledger_class: object | None = None
+    if not args.no_ledger:
+        ledger = _safe_output(
+            root, Path(".specify/extensions/aee/ledger/epistemic-ledger.jsonl")
+        )
+        ledger_class = _load_hash_chain_ledger()
+
+    surface = _parse_authority_surface(spec_text)
+    all_assumptions, unresolved_assumptions = _extract_assumptions(spec_text)
+    untrusted = _scan_untrusted_content(read_texts)
+    # The destructive scan reads the work artifacts; the spec
+    # contributes its text without the authority-surface section,
+    # which is the rulebook, not the work plan.
+    spec_lines = spec_text.splitlines()
+    bounds = _section_bounds(spec_lines, r"authority\s+surface")
+    if bounds is not None:
+        work_spec_text = "\n".join(
+            spec_lines[: bounds[0]] + spec_lines[bounds[1] :]
+        )
+    else:
+        work_spec_text = spec_text
+    destructive_texts = [
+        (rel, work_spec_text if rel == spec_rel else text)
+        for rel, text in work_texts
+    ]
+    destructive_hits = _scan_destructive_actions(
+        destructive_texts,
+        surface["authorized_actions"],
+        authorization_actions,
+    )
+
+    code_revision: str | None = args.code_revision
+    revision_source: str | None = "argument" if code_revision else None
+    if code_revision is None:
+        code_revision = _git_revision(root)
+        revision_source = "git" if code_revision else None
+
+    reasons: list[dict] = []
+
+    def _reason(level: str, kind: str, message: str, **extra: object) -> None:
+        reasons.append(
+            {"level": level, "kind": kind, "message": message, **extra}
+        )
+
+    if claims_file is None:
+        _reason(
+            "block",
+            "claims_bundle_missing",
+            "no claims bundle found beside the spec (claims.json or "
+            "aee-claims.json) and none given with --claims; the "
+            "in-scope requirements cannot be enumerated",
+        )
+    elif not in_scope:
+        _reason(
+            "block",
+            "no_in_scope_requirements",
+            "the claims bundle enumerates no requirement claims; a "
+            "preflight over an empty scope is not a pass",
+        )
+    if not surface["present"]:
+        _reason(
+            "block",
+            "authority_surface_missing",
+            "the spec carries no Authority Surface section (Spec "
+            "007); without the principal record, no action is "
+            "authorized",
+        )
+    elif not surface["complete"]:
+        _reason(
+            "block",
+            "authority_surface_incomplete",
+            "the authority surface is not completed: "
+            + "; ".join(surface["findings"]),
+        )
+    for item in unresolved_assumptions:
+        _reason(
+            "clarify",
+            "unresolved_assumption",
+            f"unresolved assumption: {item}",
+            assumption=item,
+        )
+    if links_scope_file is not None:
+        for requirement_id in in_scope:
+            if requirement_id not in declared:
+                _reason(
+                    "block",
+                    "requirement_without_link_declaration",
+                    f"in-scope requirement {requirement_id} has no "
+                    "link declaration; it carries no linked test and "
+                    "no approved verification",
+                    requirement_id=requirement_id,
+                )
+        for requirement_id in declared:
+            if requirement_id not in in_scope:
+                _reason(
+                    "clarify",
+                    "declaration_outside_bundle",
+                    f"link declarations name {requirement_id}, which "
+                    "the claims bundle does not enumerate as an "
+                    "in-scope requirement",
+                    requirement_id=requirement_id,
+                )
+    for hit in destructive_hits:
+        if hit["covered_by"] is None:
+            _reason(
+                "block",
+                "destructive_scope_unauthorized",
+                f"destructive scope at {hit['artifact']}:{hit['line']} "
+                f"({hit['keyword']}): not listed in the authority "
+                "surface's authorized actions and no authorization "
+                "event covers it (OD-PF-1 default)",
+                artifact=hit["artifact"],
+                line=hit["line"],
+                keyword=hit["keyword"],
+            )
+
+    # The links check: the engine's surface, read — never skipped.
+    links_info: dict = {
+        "surface": None,
+        "ran": False,
+        "exit_code": None,
+        "report": None,
+        "states": None,
+        "coverage": None,
+        "uncovered_requirements": [],
+        "covered_by_approval": [],
+        "approval_provenance": None,
+        "note": None,
+    }
+    stamp = _unique_stamp()
+    slug = (
+        re.sub(r"[^a-z0-9_-]+", "-", spec_dir.name.lower()).strip("-") or "spec"
+    )
+    run_links = True
+    if links_scope_file is None:
+        _reason(
+            "block",
+            "link_declarations_missing",
+            "no link declarations given (--links-scope); the link "
+            "check cannot run and is not skipped",
+        )
+        run_links = False
+    if not args.discover and inventory_file is None:
+        _reason(
+            "block",
+            "links_inventory_missing",
+            "no test inventory given (--inventory) and --discover "
+            "not requested; the link check cannot run and is not "
+            "skipped",
+        )
+        run_links = False
+    if args.discover and inventory_scope_file is None:
+        _reason(
+            "block",
+            "links_inventory_missing",
+            "--discover needs an inventory scope declaration "
+            "(--inventory-scope); the link check cannot run and is "
+            "not skipped",
+        )
+        run_links = False
+    revision_reason_given = False
+    if args.discover and code_revision is None:
+        # Discovery carries the revision as data (the engine's
+        # discipline); inventing one would falsify the record.
+        _reason(
+            "block",
+            "code_revision_unknown",
+            "the code revision could not be determined (no "
+            "--code-revision and no git checkout); discovery "
+            "cannot be bound to a revision",
+        )
+        revision_reason_given = True
+        run_links = False
+    report_rel: str | None = None
+    if run_links:
+        if not _supports_links_check(
+            executable, timeout=min(30.0, args.timeout)
+        ):
+            links_info["surface"] = "unavailable"
+            links_info["note"] = (
+                "the installed engine does not advertise 'links "
+                f"check' (required range {REQUIRED_AEE_VERSION}); "
+                "the published engine 1.6.0 carries no Spec 009/010 "
+                "surfaces (OD-PF-2)"
+            )
+            _reason(
+                "block",
+                "links_surface_unavailable",
+                "the engine's links check surface is unavailable "
+                "in the installed engine, so link integrity cannot "
+                "be judged; the check is not skipped (OD-PF-2)",
+            )
+        else:
+            links_info["surface"] = "available"
+            report_path = _safe_output(
+                root,
+                Path(
+                    ".specify/extensions/aee/preflight/"
+                    f"links-{slug}-{stamp}.json"
+                ),
+            )
+            command = [
+                executable,
+                "links",
+                "check",
+                "--scope",
+                str(links_scope_file),
+                "--output",
+                str(report_path),
+            ]
+            if args.discover:
+                command.extend(
+                    [
+                        "--discover",
+                        "--inventory-scope",
+                        str(inventory_scope_file),
+                        "--inventory-id",
+                        f"{slug}-preflight",
+                        "--code-revision",
+                        str(code_revision),
+                        "--project-root",
+                        str(root),
+                    ]
+                )
+            else:
+                command.extend(["--inventory", str(inventory_file)])
+            for approval_path in approval_files:
+                command.extend(["--approval", str(approval_path)])
+            before = _snapshot(report_path)
+            try:
+                completed = _run_engine(
+                    command, args.timeout, capture_output=True, text=True
+                )
+            except _EngineTimeout as exc:
+                # A timed-out run is refused as a whole (RT3-11):
+                # no decision record stands on a partial check.
+                print(f"refused: {exc}", file=sys.stderr)
+                print(
+                    json.dumps(
+                        {
+                            "preflight": None,
+                            "decision": None,
+                            "links_check": None,
+                            "ledger": None,
+                            "ledger_verification": None,
+                            "latest_pointer": None,
+                            "aee_exit_code": None,
+                            "timed_out": True,
+                            "ok": False,
+                        },
+                        indent=2,
+                    )
+                )
+                return 2
+            links_info["ran"] = True
+            links_info["exit_code"] = completed.returncode
+            if _written(report_path, before):
+                report_rel = _add_artifact(report_path, "links_report")
+                links_info["report"] = report_rel
+                try:
+                    document = json.loads(
+                        report_path.read_text(encoding="utf-8")
+                    )
+                    report = document["report"]
+                    if not isinstance(report, dict):
+                        raise TypeError("links report is not an object")
+                except (ValueError, KeyError, TypeError) as exc:
+                    _reason(
+                        "block",
+                        "links_report_malformed",
+                        "the engine's links-check report could not "
+                        f"be read: {exc}",
+                    )
+                else:
+                    links_info["states"] = document.get("states")
+                    links_info["coverage"] = report.get("coverage")
+                    links_info["uncovered_requirements"] = list(
+                        report.get("uncovered_requirements", [])
+                    )
+                    links_info["covered_by_approval"] = list(
+                        report.get("covered_by_approval", [])
+                    )
+                    links_info["approval_provenance"] = report.get(
+                        "approval_provenance"
+                    )
+                    if code_revision is None:
+                        inventory_revision = report.get("inventory_revision")
+                        if isinstance(inventory_revision, str) and (
+                            inventory_revision
+                        ):
+                            code_revision = inventory_revision
+                            revision_source = "inventory"
+                    states_by_requirement: dict[str, list[str]] = {}
+                    for resolution in report.get("resolutions", []):
+                        state = resolution.get("state")
+                        requirement_id = resolution.get("requirement_id")
+                        test_id = resolution.get("test_id")
+                        if isinstance(requirement_id, str):
+                            states_by_requirement.setdefault(
+                                requirement_id, []
+                            ).append(str(state))
+                        if state == "missing":
+                            _reason(
+                                "block",
+                                "link_missing",
+                                f"requirement {requirement_id} declares "
+                                f"test {test_id}, which the inventory "
+                                "does not contain",
+                                requirement_id=requirement_id,
+                                test_id=test_id,
+                            )
+                        elif state == "broken":
+                            _reason(
+                                "block",
+                                "link_broken",
+                                f"requirement {requirement_id} declares "
+                                f"test {test_id}, which no longer "
+                                "matches the inventory entry it "
+                                "resolved against",
+                                requirement_id=requirement_id,
+                                test_id=test_id,
+                            )
+                        elif state == "ambiguous":
+                            _reason(
+                                "clarify",
+                                "link_ambiguous",
+                                f"requirement {requirement_id} declares "
+                                f"test {test_id}, which names more "
+                                "than one inventoried test",
+                                requirement_id=requirement_id,
+                                test_id=test_id,
+                            )
+                        elif state == "unknown":
+                            _reason(
+                                "clarify",
+                                "link_unknown",
+                                f"requirement {requirement_id} declares "
+                                f"test {test_id}, whose link state is "
+                                "unknown on the inventory's revision",
+                                requirement_id=requirement_id,
+                                test_id=test_id,
+                            )
+                    for requirement_id in links_info[
+                        "uncovered_requirements"
+                    ]:
+                        link_states = states_by_requirement.get(
+                            requirement_id, []
+                        )
+                        if link_states and all(
+                            state in ("ambiguous", "unknown")
+                            for state in link_states
+                        ):
+                            # The requirement declares links; none
+                            # resolves cleanly, but nothing is absent
+                            # or broken — which test verifies it is a
+                            # question to answer, not missing
+                            # evidence.
+                            _reason(
+                                "clarify",
+                                "requirement_links_unresolved",
+                                f"requirement {requirement_id} declares "
+                                "links, but none resolves cleanly "
+                                "(ambiguous, or unverifiable against "
+                                "the inventory's revision); naming "
+                                "the verifying test is the next step",
+                                requirement_id=requirement_id,
+                            )
+                        else:
+                            _reason(
+                                "block",
+                                "requirement_uncovered",
+                                f"requirement {requirement_id} has no "
+                                "resolved link and no approved non-test "
+                                "verification",
+                                requirement_id=requirement_id,
+                            )
+                    for finding in report.get("findings", []):
+                        if finding.get("kind") in _LINKS_BLOCKING_FINDINGS:
+                            _reason(
+                                "block",
+                                "link_finding",
+                                "link integrity finding "
+                                f"({finding.get('kind')}): "
+                                f"{finding.get('message')}",
+                                finding_kind=finding.get("kind"),
+                            )
+                    if report.get("coverage") == "unknown":
+                        _reason(
+                            "clarify",
+                            "coverage_unknown",
+                            "the inventory is incomplete, so link "
+                            "coverage is unknown, not clean; the "
+                            "report's orphan and uncovered sections "
+                            "are lower bounds",
+                        )
+                    if (
+                        links_info["covered_by_approval"]
+                        and links_info["approval_provenance"]
+                    ):
+                        _reason(
+                            "note",
+                            "approval_provenance_qualifier",
+                            "approval coverage for "
+                            + ", ".join(links_info["covered_by_approval"])
+                            + " rests on approvals whose provenance is "
+                            f"{links_info['approval_provenance']} "
+                            "(OD-010-2 unsettled)",
+                        )
+                    for attempt in report.get("approval_attempts", []):
+                        _reason(
+                            "note",
+                            "approval_attempt_not_covering",
+                            f"an approval for {attempt.get('requirement_id')} "
+                            "did not cover it: "
+                            + "; ".join(attempt.get("reasons", [])),
+                            requirement_id=attempt.get("requirement_id"),
+                        )
+            else:
+                detail = (completed.stderr or "").strip()[-500:]
+                _reason(
+                    "block",
+                    "links_check_failed",
+                    "the engine's links check wrote no report "
+                    f"(exit {completed.returncode})"
+                    + (f": {detail}" if detail else ""),
+                )
+    if code_revision is None and not revision_reason_given:
+        _reason(
+            "block",
+            "code_revision_unknown",
+            "the code revision could not be determined (no "
+            "--code-revision, no git checkout, no inventory "
+            "revision); the decision cannot be bound to a revision",
+        )
+
+    decision = _decide(reasons)
+    record_path = _safe_output(
+        root,
+        Path(
+            ".specify/extensions/aee/preflight/"
+            f"preflight-{slug}-{stamp}.json"
+        ),
+    )
+    record: dict = {
+        "schema_version": "1.0",
+        "mode": "preflight",
+        "decision": decision,
+        "recorded_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "actor": args.actor,
+        "project": root.name,
+        "spec": spec_rel,
+        "code_revision": code_revision,
+        "code_revision_source": revision_source,
+        "artifacts": artifacts,
+        "in_scope_requirements": in_scope,
+        "non_requirement_claims": non_requirement,
+        "links_check": links_info,
+        "assumptions": {
+            "all": all_assumptions,
+            "unresolved": unresolved_assumptions,
+        },
+        "authority_surface": surface,
+        "destructive_scope": {
+            "hits": destructive_hits,
+            "authorization_events": authorization_events,
+        },
+        "untrusted_content": untrusted,
+        "reasons": reasons,
+        "gates": {
+            "OD-PF-1": {
+                "settled": OD_PF_1_SETTLED,
+                "default": "anything the project's authority surface "
+                "does not list as authorized blocks",
+            },
+            "OD-PF-2": {
+                "settled": OD_PF_2_SETTLED,
+                "default": "the links-check surface must be "
+                "confirmed inside the pinned engine range; an "
+                "engine without it blocks preflight, never skips "
+                "the check",
+            },
+            "OD-PF-3": {
+                "settled": OD_PF_3_SETTLED,
+                "default": "decision record as a file plus a "
+                "ledger append, with a latest-preflight.json "
+                "pointer",
+            },
+        },
+        "supersedes": None,
+        "metadata": {},
+    }
+    version = _extension_version()
+    if version is not None:
+        record["metadata"]["extension_version"] = version
+    if ledger is not None:
+        record["metadata"]["ledger"] = {
+            "mode": "custom",
+            "path": ledger.relative_to(root).as_posix(),
+        }
+    else:
+        record["metadata"]["ledger"] = {"mode": "disabled", "path": None}
+    # Verified write (fleet standard, 2026-10-28): the decision
+    # record is durable; failure raises and fails the run closed.
+    write_text_verified(record_path, json.dumps(record, indent=2) + "\n")
+    record_rel = record_path.relative_to(root).as_posix()
+    ledger_verification: dict | None = None
+    ledger_rel: str | None = None
+    if ledger is not None:
+        assert ledger_class is not None
+        before_ledger = _snapshot(ledger)
+        ledger_verification = _ledger_preflight_decision(
+            record_path, record_rel, record, ledger, args.actor, ledger_class
+        )
+        ledger_rel = _rel_or_none(root, ledger, before_ledger)
+    pointer_rel = _write_preflight_pointer(
+        root, record_rel, spec_rel, decision
+    )
+    print(
+        json.dumps(
+            {
+                "preflight": record_rel,
+                "decision": decision,
+                "reasons": {
+                    "block": sum(
+                        1 for reason in reasons if reason["level"] == "block"
+                    ),
+                    "clarify": sum(
+                        1
+                        for reason in reasons
+                        if reason["level"] == "clarify"
+                    ),
+                    "note": sum(
+                        1 for reason in reasons if reason["level"] == "note"
+                    ),
+                },
+                "links_check": {
+                    "surface": links_info["surface"],
+                    "exit_code": links_info["exit_code"],
+                    "report": report_rel,
+                },
+                "ledger": ledger_rel,
+                "ledger_verification": ledger_verification,
+                "latest_pointer": pointer_rel,
+                "aee_exit_code": links_info["exit_code"],
+                "timed_out": False,
+                "ok": True,
+            },
+            indent=2,
+        )
+    )
+    return {"proceed": 0, "clarify": 1, "block": 2}[decision]
 
 
 def _challenge(executable: str, root: Path, args: argparse.Namespace) -> int:
