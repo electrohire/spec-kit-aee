@@ -2,6 +2,14 @@
 
 All notable changes follow Semantic Versioning.
 
+This changelog's format is a deliberate convention of this repo, not an
+oversight: entries are written at release time, release headings are
+unbracketed (`## 1.2.0 - 2026-10-06`), and there is no Unreleased
+section. The convention is pinned by the repo's own tests
+(`tests/test_rt3_remediation.py`) and is held as a standing exception
+to the full Keep a Changelog form under the owner's ruling of
+2026-11-30. Do not "fix" the format in a future documentation sync.
+
 ## 1.7.0 - 2026-10-29
 
 - Add the message-security component (specs/007-message-security):
