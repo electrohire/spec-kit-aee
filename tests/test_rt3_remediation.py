@@ -12,10 +12,8 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
-import os
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import time
@@ -23,6 +21,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from conftest import install_stub_aee, requires_posix_stub
 
 ROOT = Path(__file__).parents[1]
 RUNNER = ROOT / "scripts" / "python" / "run_aee.py"
@@ -39,12 +38,6 @@ def _load(name: str, path: Path):
 
 run_aee = _load("run_aee_rt3", RUNNER)
 te = _load("aee_token_economy_rt3", TE_SCRIPT)
-
-requires_posix_stub = pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="stub aee is executed via a POSIX shebang script",
-)
-
 
 # ---------------------------------------------------------------------------
 # stub engine (mirrors tests/test_runner.py's hermetic pattern)
@@ -92,15 +85,7 @@ sys.exit(0)
 
 
 def _stub_env(tmp_path: Path, behavior: str = "ok") -> dict:
-    bin_dir = tmp_path / "stub-bin"
-    bin_dir.mkdir(exist_ok=True)
-    stub = bin_dir / "aee"
-    stub.write_text(_STUB_AEE, encoding="utf-8")
-    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
-    env = dict(os.environ)
-    env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
-    env["AEE_STUB_BEHAVIOR"] = behavior
-    return env
+    return install_stub_aee(tmp_path, _STUB_AEE, AEE_STUB_BEHAVIOR=behavior)
 
 
 def _run_runner(root: Path, env: dict, *args: str) -> subprocess.CompletedProcess[str]:

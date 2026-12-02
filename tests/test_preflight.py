@@ -14,13 +14,11 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
-import os
-import stat
 import subprocess
 import sys
 from pathlib import Path
 
-import pytest
+from conftest import install_stub_aee, requires_posix_stub
 
 RUNNER = Path(__file__).parents[1] / "scripts" / "python" / "run_aee.py"
 SPEC = importlib.util.spec_from_file_location("run_aee", RUNNER)
@@ -316,22 +314,12 @@ sys.exit(0)
 
 
 def _stub_env(tmp_path: Path, links: str = "yes") -> dict:
-    bin_dir = tmp_path / "stub-bin"
-    bin_dir.mkdir(exist_ok=True)
-    stub = bin_dir / "aee"
-    stub.write_text(_STUB_AEE, encoding="utf-8")
-    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
-    env = dict(os.environ)
-    env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
-    env["AEE_STUB_VERSION_TEXT"] = "aee 1.6.0"
-    env["AEE_STUB_LINKS"] = links
-    return env
-
-
-requires_posix_stub = pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="stub aee is executed via a POSIX shebang script",
-)
+    return install_stub_aee(
+        tmp_path,
+        _STUB_AEE,
+        AEE_STUB_VERSION_TEXT="aee 1.6.0",
+        AEE_STUB_LINKS=links,
+    )
 
 SPEC_HEAD = """\
 # Feature Specification: Widget

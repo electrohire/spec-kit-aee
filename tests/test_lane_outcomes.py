@@ -16,13 +16,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import os
-import stat
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from conftest import install_stub_aee, requires_posix_stub
 
 ROOT = Path(__file__).resolve().parent.parent
 RUNNER = ROOT / "scripts" / "python" / "run_aee.py"
@@ -185,22 +184,13 @@ if command == "gate":
 sys.exit(0)
 '''
 
-requires_posix_stub = pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="stub aee is executed via a POSIX shebang script",
-)
-
-
 def _env(tmp_path: Path, version: str = "1.6.0", **extra: str) -> dict:
-    bin_dir = tmp_path / "stub-bin"
-    bin_dir.mkdir(exist_ok=True)
-    stub = bin_dir / "aee"
-    stub.write_text(_STUB_AEE, encoding="utf-8")
-    stub.chmod(stub.stat().st_mode | stat.S_IEXEC)
-    env = dict(os.environ)
-    env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
-    env["AEE_STUB_VERSION_TEXT"] = f"aee {version}"
-    env["AEE_STUB_ARGV_LOG"] = str(tmp_path / "argv.log")
+    env = install_stub_aee(
+        tmp_path,
+        _STUB_AEE,
+        AEE_STUB_VERSION_TEXT=f"aee {version}",
+        AEE_STUB_ARGV_LOG=str(tmp_path / "argv.log"),
+    )
     env.update(extra)
     return env
 

@@ -20,6 +20,8 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
+from conftest import install_stub_aee, requires_posix_stub
 
 ROOT = Path(__file__).parents[1]
 RUNNER = ROOT / "scripts" / "python" / "run_aee.py"
@@ -27,6 +29,17 @@ SPEC = importlib.util.spec_from_file_location("run_aee", RUNNER)
 assert SPEC and SPEC.loader
 run_aee = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(run_aee)
+
+def _extension_version() -> str:
+    """The extension version of record: extension.yml (SKA-15).
+
+    Derived, never a literal — a release bump touches extension.yml
+    and catalog.json (pinned to each other by
+    tests/test_catalog_freshness.py), not this test.
+    """
+    manifest = yaml.safe_load((ROOT / "extension.yml").read_text(encoding="utf-8"))
+    return manifest["extension"]["version"]
+
 
 ENGINE_SRC = (
     Path(__file__).resolve().parents[3]
@@ -112,25 +125,13 @@ _FIXTURE_SPEC = """\
 
 
 def _stub_env(tmp_path: Path) -> dict:
-    bin_dir = tmp_path / "stub-bin"
-    bin_dir.mkdir(exist_ok=True)
-    exe = bin_dir / "aee"
-    exe.write_text(_STUB_AEE_EXE, encoding="utf-8")
-    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    env = install_stub_aee(tmp_path, _STUB_AEE_EXE)
     package = tmp_path / "stub-pkg" / "aee"
     package.mkdir(parents=True, exist_ok=True)
     (package / "__init__.py").write_text('__version__ = "1.6.0"\n', encoding="utf-8")
     (package / "extract.py").write_text(_STUB_EXTRACT, encoding="utf-8")
-    env = dict(os.environ)
-    env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
     env["PYTHONPATH"] = str(tmp_path / "stub-pkg")
     return env
-
-
-requires_posix_stub = pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="stub aee is executed via a POSIX shebang script",
-)
 
 
 @pytest.fixture
@@ -348,7 +349,7 @@ def test_live_assess_stamps_and_verifies_with_new_engine(
     payload = json.loads(completed.stdout)
     assessment = json.loads((live_project / payload["assessment"]).read_text())
     assert assessment["metadata"]["engine_version"] == "1.6.0"  # the realigned engine (Spec 004 P5-E1)
-    assert assessment["metadata"]["extension_version"] == "1.7.0"
+    assert assessment["metadata"]["extension_version"] == _extension_version()
     assert assessment["metadata"]["ledger"]["mode"] == "custom"
     verdict = payload["ledger_verification"]
     assert verdict["valid"] is True and verdict["entries"] == 1
