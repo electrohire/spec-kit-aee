@@ -12,6 +12,21 @@ Two rules are load-bearing:
 2. **Savings are measured, never estimated.** Only `rtk gain` and
    `headroom perf` count, reported as separate channels.
 
+## Checking which tools are present
+
+The helper's `status` operation reports whether each optional tool is
+available and, when it is, the path it was found at:
+
+```bash
+python .specify/extensions/aee/scripts/python/aee_token_economy.py status
+```
+
+It covers `rtk`, `headroom`, `token-router`, and `ollama`, prints JSON by
+default (`--format text` for a short human-readable list), and always
+exits 0: a missing tool is reported as `unavailable`, never as an error,
+because every workflow degrades gracefully without it. It is a diagnostic
+operation only; it changes nothing and measures no savings.
+
 ## Where each tool sits
 
 ### rtk — shell-output compression (implement, verify)

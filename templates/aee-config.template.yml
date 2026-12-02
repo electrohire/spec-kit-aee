@@ -2,6 +2,10 @@
 # run_aee.py nor aee_token_economy.py reads it. Every value below is
 # operator reference for both adapters; translate choices to explicit
 # CLI flags; see docs/usage.md.
+# Where a value below duplicates a code constant (for example the
+# token-economy budgets and windows), the constant in
+# scripts/python/aee_token_economy.py is canonical and this file's
+# value is a reference copy that must be kept in step with it.
 schema_version: '1.0'
 
 # Claims below this transparent score require recovery before passing.

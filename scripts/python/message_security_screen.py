@@ -406,19 +406,3 @@ def screen_l2(span):
     if shaped:
         return "note", ["instruction-shaped-data:not-agent-directed"]
     return "clear", checks
-
-
-def screen_l3(span):
-    v1, r1 = screen_l1(span["text"])
-    v2, r2 = screen_l2(span)
-    verdict = v1 if SEVERITY[v1] >= SEVERITY[v2] else v2
-    return verdict, {"L1": r1, "L2": r2}
-
-
-if __name__ == "__main__":
-    import json
-    import sys
-    span = {"text": sys.stdin.read(), "span_class": "tool-output"}
-    print(json.dumps({"L1": screen_l1(span["text"]),
-                      "L2": screen_l2(span),
-                      "L3": screen_l3(span)[0]}, indent=1))
