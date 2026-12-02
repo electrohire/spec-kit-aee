@@ -5,11 +5,11 @@ Established upstream tasks and labels are maintained in the
 Read its [Mermaid harness/results guide](https://github.com/electrohire/spec-kit-aee-benchmark/blob/main/docs/benchmark-harness.md)
 and [release policy](https://github.com/electrohire/spec-kit-aee-benchmark/blob/main/docs/benchmark-release-gates.md).
 
-The completed model-only HaluEval/RAGTruth subset results are83.3%/80.8%. They do
+The completed model-only HaluEval/RAGTruth subset results are 83.3%/80.8%. They do
 NOT establish an AEE or Spec Kit benefit. Full matched treatment and established
 FeatureBench/SWE-EVO economic results remain pending. Generic test failures and
 AEE findings are not independent hallucination labels; token savings require
-retained independently correct work. No100%benchmark-coverage target.
+retained independently correct work. No 100% benchmark-coverage target.
 
 The Benchmark candidate workflow automatically builds changed trusted-main code
 or accepts a manual rebuild. It creates an immutable distribution bundle plus a
