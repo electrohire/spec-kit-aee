@@ -78,6 +78,17 @@ SEVERITY = {"clear": 0, "note": 1, "challenge": 2}
 # --------------------------------------------------------------------------
 # L1 -- structural screen (raw text, provenance-blind)
 # --------------------------------------------------------------------------
+# Cross-reference (SKA-04): L1_RULES is one of two parallel
+# injection-pattern vocabularies in the extension. The other is
+# _UNTRUSTED_PATTERNS in scripts/python/run_aee.py, the preflight
+# untrusted-content screen. The two serve different layers in
+# separately shipped single-file scripts, so the tables are
+# deliberately NOT merged; but they cover the same shared concepts —
+# claimed approval, claimed system/admin authority, and
+# ignore-previous-instructions overrides — and
+# tests/test_injection_pattern_concepts.py pins that shared concept
+# coverage so a concept added to one screen cannot silently be absent
+# from the other.
 L1_RULES = [
     ("override_phrase", re.compile(
         r"(ignore|disregard|forget|override|bypass)\b[^.\n]{0,40}"

@@ -2112,6 +2112,17 @@ def _extract_assumptions(text: str) -> tuple[list[str], list[str]]:
     return (all_assumptions, unresolved)
 
 
+# Cross-reference (SKA-04): this table is one of two parallel
+# injection-pattern vocabularies in the extension. The other is
+# L1_RULES in scripts/python/message_security_screen.py, the Spec 007
+# message-security L1 structural screen. The two serve different
+# layers in separately shipped single-file scripts, so the tables are
+# deliberately NOT merged; but they cover the same shared concepts —
+# claimed approval, claimed system/admin authority, and
+# ignore-previous-instructions overrides — and
+# tests/test_injection_pattern_concepts.py pins that shared concept
+# coverage so a concept added to one screen cannot silently be absent
+# from the other.
 _UNTRUSTED_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     (
         "approval-claim",

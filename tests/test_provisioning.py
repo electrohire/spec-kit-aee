@@ -29,6 +29,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from conftest import write_stub_command
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNNER = ROOT / "scripts" / "python" / "run_aee.py"
@@ -279,23 +280,6 @@ installed.mkdir(parents=True)
 '''
 
 
-def _write_command(bin_dir: Path, name: str, source: str) -> None:
-    """An executable `name` on PATH that runs `source` with this Python."""
-    bin_dir.mkdir(parents=True, exist_ok=True)
-    script = bin_dir / f"{name}_impl.py"
-    script.write_text(source, encoding="utf-8")
-    if os.name == "nt":
-        (bin_dir / f"{name}.cmd").write_text(
-            f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8"
-        )
-    else:
-        launcher = bin_dir / name
-        launcher.write_text(
-            f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8"
-        )
-        launcher.chmod(0o755)
-
-
 @pytest.fixture
 def archive_bytes(monkeypatch: pytest.MonkeyPatch) -> Iterator[bytes]:
     """Serve fixed bytes for the pinned URL and pin their digest."""
@@ -324,7 +308,7 @@ def test_evaluator_installed_through_specify_from_verified_archive(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, archive_bytes: bytes
 ) -> None:
     bin_dir = tmp_path / "bin"
-    _write_command(bin_dir, "specify", _FAKE_SPECIFY)
+    write_stub_command(bin_dir, "specify", _FAKE_SPECIFY)
     monkeypatch.setenv("PATH", str(bin_dir))
     root = _specify_project(tmp_path)
 
@@ -344,7 +328,7 @@ def test_evaluator_digest_mismatch_installs_nothing(
 ) -> None:
     monkeypatch.setattr(run_aee, "EVALUATOR_ARCHIVE_SHA256", "0" * 64)
     bin_dir = tmp_path / "bin"
-    _write_command(bin_dir, "specify", _FAKE_SPECIFY)
+    write_stub_command(bin_dir, "specify", _FAKE_SPECIFY)
     monkeypatch.setenv("PATH", str(bin_dir))
     root = _specify_project(tmp_path)
 
@@ -358,7 +342,7 @@ def test_evaluator_install_failure_names_manual_command(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, archive_bytes: bytes
 ) -> None:
     bin_dir = tmp_path / "bin"
-    _write_command(bin_dir, "specify", _FAKE_SPECIFY)
+    write_stub_command(bin_dir, "specify", _FAKE_SPECIFY)
     (bin_dir / "fail").write_text("", encoding="utf-8")
     monkeypatch.setenv("PATH", str(bin_dir))
 
@@ -407,7 +391,7 @@ def test_assess_installs_missing_evaluator_only_when_enabled(
     if not run_aee._engine_importable():
         pytest.fail("Install requirements/dev.txt: the aee package is required")
     bin_dir = tmp_path / "bin"
-    _write_command(bin_dir, "aee", _STUB_ENGINE)
+    write_stub_command(bin_dir, "aee", _STUB_ENGINE)
     monkeypatch.setenv("PATH", str(bin_dir))
     monkeypatch.setenv("SPECKIT_AEE_AUTO_INSTALL", "1" if auto_install else "0")
     root = _specify_project(tmp_path)
@@ -439,7 +423,7 @@ def test_assess_does_not_reinstall_present_evaluator(
     if not run_aee._engine_importable():
         pytest.fail("Install requirements/dev.txt: the aee package is required")
     bin_dir = tmp_path / "bin"
-    _write_command(bin_dir, "aee", _STUB_ENGINE)
+    write_stub_command(bin_dir, "aee", _STUB_ENGINE)
     monkeypatch.setenv("PATH", str(bin_dir))
     monkeypatch.setenv("SPECKIT_AEE_AUTO_INSTALL", "1")
     root = _specify_project(tmp_path)
@@ -508,7 +492,7 @@ def _compose_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, auto: str) -> 
     if not run_aee._engine_importable():
         pytest.fail("Install requirements/dev.txt: the aee package is required")
     bin_dir = tmp_path / "bin"
-    _write_command(bin_dir, "aee", _STUB_ENGINE)
+    write_stub_command(bin_dir, "aee", _STUB_ENGINE)
     monkeypatch.setenv("PATH", str(bin_dir))
     monkeypatch.setenv("SPECKIT_AEE_AUTO_INSTALL", auto)
 
