@@ -1,15 +1,20 @@
 # Development setup and dependency map
 
-This repository uses Spec Kit **1.2.6**, the latest published CLI at this audit,
-with AEE extension **1.7.0** and evaluator extension **1.1.2** installed into its
-own `.specify/` tree. The compatible published engine tested is **1.6.0**.
+Fleet installs stay on Spec Kit **1.2.6** (owner Decision 7,
+2026-12-12); that is the CLI for this repository's own `.specify/`
+tree, with AEE extension **1.7.0** and evaluator extension **1.1.2**.
+Separately, the development and acceptance locks
+(`requirements/dev.txt`, `requirements/acceptance.txt`) currently
+pin `specify-cli==1.4.4`, and the suite is tested against both
+1.2.6 and the current lock. The lock pin is not a fleet upgrade.
+The compatible published engine tested is **1.7.0**.
 These are installed releases, not unreleased copies of this repository's code.
 
 | Component | Distribution / access | Dependency boundary |
 | --- | --- | --- |
 | Spec Kit | PyPI `specify-cli`; CLI `specify` | Scaffolds project templates and installs extensions |
 | Python engine | PyPI `applied-epistemic-engineering`; import/CLI `aee` | Usable standalone; no required runtime dependencies, Spec Kit, or evaluator extension |
-| AEE adapter | GitHub `electrohire/spec-kit-aee`; extension ID `aee` | Requires Python >=3.11, Spec Kit >=1.0.0,<2, engine >=1.6.0,<2 and evaluator >=1.0.0,<2; provisions engine, `jsonschema>=4.0`, and pinned evaluator 1.1.2 on first use |
+| AEE adapter | GitHub `electrohire/spec-kit-aee`; extension ID `aee` | Requires Python >=3.11, Spec Kit >=1.0.0,<2, engine >=1.7.0,<2 and evaluator >=1.0.0,<2; provisions engine, `jsonschema>=4.0`, and pinned evaluator 1.1.2 on first use |
 | Evaluator | GitHub `electrohire/spec-kit-evaluator`; extension ID `evaluator` | Shared schema/composition, not an engine; standalone Python composer needs `jsonschema>=4.0`, Bash composer needs `jq`, PowerShell composer has no extra package dependency |
 
 `rtk`, `headroom`, `token-router`, and `ollama` are optional routing/token-economy
@@ -53,7 +58,7 @@ refresh a previously provisioned private runtime to the current compatible engin
 
 ```bash
 # macOS/Linux; on Windows use .runtime/venv/Scripts/python.exe below instead
-.specify/extensions/aee/.runtime/venv/bin/python -m pip install --upgrade 'applied-epistemic-engineering>=1.6.0,<2' 'jsonschema>=4.0'
+.specify/extensions/aee/.runtime/venv/bin/python -m pip install --upgrade 'applied-epistemic-engineering>=1.7.0,<2' 'jsonschema>=4.0'
 ```
 
 Do not commit `.runtime`, local assessments, ledgers, caches, or credentials.

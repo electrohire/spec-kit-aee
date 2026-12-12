@@ -5,8 +5,7 @@ assumptions, untrusted-content and destructive-action scans) and the
 decision composition. End-to-end tests run the runner against a stub
 `aee` executable on PATH (the hermetic pattern of tests/test_runner.py):
 one stub models an in-range engine that carries the Spec 010
-`links check` surface, the other models the published engine 1.6.0,
-which does not — preflight must block on the missing surface
+`links check` surface, the other models an engine without it — preflight must block on the missing surface
 (OD-PF-2), never silently skip the link check.
 """
 from __future__ import annotations
@@ -42,13 +41,13 @@ def test_preflight_subparser_is_registered() -> None:
     assert args.authorization == []
 
 
-def test_od_gates_are_recorded_unsettled_with_defaults_in_force() -> None:
+def test_od_gates_are_recorded_settled() -> None:
     # OD-PF-1 (taxonomy), OD-PF-2 (engine floor), OD-PF-3 (storage):
-    # none is settled in Phase 1; each ships with its default in
-    # force, recorded in code the way the engine records its caps.
-    assert run_aee.OD_PF_1_SETTLED is False
-    assert run_aee.OD_PF_2_SETTLED is False
-    assert run_aee.OD_PF_3_SETTLED is False
+    # settled 2026-12-12 (deny-by-default floor; engine >=1.7.0,<2;
+    # file plus ledger), recorded in code.
+    assert run_aee.OD_PF_1_SETTLED is True
+    assert run_aee.OD_PF_2_SETTLED is True
+    assert run_aee.OD_PF_3_SETTLED is True
 
 
 COMPLETED_SURFACE = """\
@@ -202,6 +201,17 @@ def test_destructive_scan_and_coverage() -> None:
         artifacts, [], ["Delete the production database"]
     )
     assert by_event[0]["covered_by"] == "authorization_event"
+    assert hits[0]["category"] == "deletes"
+
+
+def test_destructive_standard_floor_categories() -> None:
+    text = "- Delete old records\n- Change permissions for the team\n- Deploy the service\n- Send the report\n- Purchase capacity"
+    hits = run_aee._scan_destructive_actions([("tasks.md", text)], [], [])
+    assert [h["category"] for h in hits] == [
+        "deletes", "credential_or_permission", "production_writes",
+        "external_sends", "spending",
+    ]
+    assert all(h["covered_by"] is None for h in hits)
 
 
 def test_decision_precedence() -> None:
@@ -229,7 +239,7 @@ from pathlib import Path
 
 args = sys.argv[1:]
 if args == ["--version"]:
-    print(os.environ.get("AEE_STUB_VERSION_TEXT", "aee 1.6.0"))
+    print(os.environ.get("AEE_STUB_VERSION_TEXT", "aee 1.7.0"))
     sys.exit(0)
 command = args[0] if args else ""
 
@@ -317,7 +327,7 @@ def _stub_env(tmp_path: Path, links: str = "yes") -> dict:
     return install_stub_aee(
         tmp_path,
         _STUB_AEE,
-        AEE_STUB_VERSION_TEXT="aee 1.6.0",
+        AEE_STUB_VERSION_TEXT="aee 1.7.0",
         AEE_STUB_LINKS=links,
     )
 
@@ -449,7 +459,7 @@ def test_preflight_clean_scope_proceeds(tmp_path: Path) -> None:
             (root / artifact["path"]).read_bytes()
         ).hexdigest()
         assert artifact["sha256"] == digest
-    assert record["gates"]["OD-PF-2"]["settled"] is False
+    assert record["gates"]["OD-PF-2"]["settled"] is True
     # OD-PF-3 storage default: file plus ledger append, verified.
     assert summary["ledger_verification"]["valid"] is True
     ledger = root / ".specify/extensions/aee/ledger/epistemic-ledger.jsonl"
@@ -637,7 +647,7 @@ def test_preflight_placeholder_authority_surface_blocks(
 
 @requires_posix_stub
 def test_preflight_links_surface_unavailable_blocks(tmp_path: Path) -> None:
-    # The published engine 1.6.0 has no `links check` (OD-PF-2): the
+    # An engine without `links check` (OD-PF-2): the
     # stub models it, and preflight must block on the missing
     # surface rather than skip the link check.
     root = _project(tmp_path)

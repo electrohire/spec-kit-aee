@@ -27,7 +27,7 @@ from pathlib import Path
 
 args = sys.argv[1:]
 if args == ["--version"]:
-    print(os.environ.get("AEE_STUB_VERSION_TEXT", "aee 1.6.0"))
+    print(os.environ.get("AEE_STUB_VERSION_TEXT", "aee 1.7.0"))
     sys.exit(0)
 command = args[0] if args else ""
 
@@ -76,7 +76,7 @@ if command == "assess":
 sys.exit(0)
 '''
 
-def _env(tmp_path: Path, version: str = "1.6.0", shape: str = "realigned") -> dict:
+def _env(tmp_path: Path, version: str = "1.7.0", shape: str = "realigned") -> dict:
     return install_stub_aee(
         tmp_path,
         _STUB_AEE,
@@ -116,7 +116,7 @@ def test_pre_realignment_engine_is_refused_cleanly(tmp_path: Path) -> None:
     assert completed.returncode == 2
     assert "Traceback" not in completed.stderr
     assert "1.4.0" in completed.stderr
-    assert ">=1.6.0,<2" in completed.stderr
+    assert ">=1.7.0,<2" in completed.stderr
 
 
 @requires_posix_stub
@@ -155,7 +155,7 @@ def test_floor_constants_agree_across_the_three_places() -> None:
     runner = (ROOT / "scripts" / "python" / "run_aee.py").read_text(encoding="utf-8")
     yml = (ROOT / "extension.yml").read_text(encoding="utf-8")
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert "_AEE_VERSION_MIN = (1, 6, 0)" in runner
-    assert 'REQUIRED_AEE_VERSION = ">=1.6.0,<2"' in runner
-    assert "'>=1.6.0,<2'" in yml or '\'>=1.6.0,<2\'' in yml or ">=1.6.0,<2" in yml
-    assert "applied-epistemic-engineering>=1.6.0,<2" in readme
+    assert "_AEE_VERSION_MIN = (1, 7, 0)" in runner
+    assert 'REQUIRED_AEE_VERSION = ">=1.7.0,<2"' in runner
+    assert "'>=1.7.0,<2'" in yml or '\'>=1.7.0,<2\'' in yml or ">=1.7.0,<2" in yml
+    assert "applied-epistemic-engineering>=1.7.0,<2" in readme

@@ -31,7 +31,7 @@ from pathlib import Path
 
 args = sys.argv[1:]
 if args == ["--version"]:
-    print(os.environ.get("AEE_STUB_VERSION_TEXT", "aee 1.6.0"))
+    print(os.environ.get("AEE_STUB_VERSION_TEXT", "aee 1.7.0"))
     sys.exit(0)
 command = args[0] if args else ""
 
@@ -61,7 +61,7 @@ sys.exit(0)
 
 def _stub_env(tmp_path: Path) -> dict:
     return install_stub_aee(
-        tmp_path, _STUB_AEE, AEE_STUB_VERSION_TEXT="aee 1.6.0"
+        tmp_path, _STUB_AEE, AEE_STUB_VERSION_TEXT="aee 1.7.0"
     )
 
 

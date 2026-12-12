@@ -43,7 +43,7 @@ if log:
     with open(log, "a", encoding="utf-8") as handle:
         handle.write(json.dumps(args) + "\\n")
 if args == ["--version"]:
-    print(os.environ.get("AEE_STUB_VERSION_TEXT", "aee 1.6.0"))
+    print(os.environ.get("AEE_STUB_VERSION_TEXT", "aee 1.7.0"))
     sys.exit(0)
 command = args[0] if args else ""
 
@@ -184,7 +184,7 @@ if command == "gate":
 sys.exit(0)
 '''
 
-def _env(tmp_path: Path, version: str = "1.6.0", **extra: str) -> dict:
+def _env(tmp_path: Path, version: str = "1.7.0", **extra: str) -> dict:
     env = install_stub_aee(
         tmp_path,
         _STUB_AEE,
@@ -547,4 +547,4 @@ def test_engine_1_5_x_is_refused_by_the_new_floor(tmp_path: Path) -> None:
     assert completed.returncode == 2
     assert "Traceback" not in completed.stderr
     assert "1.5.3" in completed.stderr
-    assert ">=1.6.0,<2" in completed.stderr
+    assert ">=1.7.0,<2" in completed.stderr

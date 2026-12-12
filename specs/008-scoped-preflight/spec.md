@@ -325,3 +325,35 @@ challenged span, appended and never edited.
 - **A second scoring layer.** Nothing here scores claims; the
   engine's semantics and the evaluator's composition are reused
   as they stand, and LLM confidence is never execution proof.
+
+## Decision addendum — 2026-12-12
+
+- **OD-PF-1 settled:** deny by default plus a standard floor.
+  Deletes, credential or permission changes, production writes,
+  external sends, and spending cannot be authorized by omission.
+  The runner's lexical screen records the floor category on each
+  hit and uncovered hits block. Limit: a lexical screen does not
+  prove that prose it does not recognize is safe.
+- **OD-PF-2 settled:** the engine floor is `>=1.7.0,<2`. Engine
+  1.7.0 was published 2026-12-12 at
+  `a28bc649ab40b398699a33ed64ef3e09d7a5b14e` and carries the
+  Spec 009 `execution ingest` / `execution check` and Spec 010
+  `links check` surfaces (verified from the published tree's CLI
+  help). A version string alone is still not trusted for
+  `links check`; the runner probes the surface and blocks if absent.
+- **OD-PF-3 settled:** file plus ledger append (the Phase 1
+  storage already shipped), with the latest-preflight pointer.
+
+### PF-04 stop — interface not yet defined
+
+Phase 2 is not implemented in this change. PF-04 states the
+outcome rules, and the engine surfaces exist, but the extension
+interface is not defined clearly enough to build without inventing
+security-relevant behavior: who supplies the command to capture and
+under what execution authority or sandbox the runner may execute
+it; how test inventory, relevance scope, dirty-tree scope, and the
+checkout document are derived; where records and logs are stored;
+what earns `locally_observed` versus `agent_asserted`; and the
+exact gate command/arguments and record-selection rule. Phases 3
+and 4 depend on those records, so they stop at the same gap.
+No capture command was invented.

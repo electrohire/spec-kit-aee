@@ -54,3 +54,8 @@
       dependencies, and all supported OS / Python combinations
       before any official submission, per issue #31's final
       acceptance item and the repo's immutable release rules.
+
+Note 2026-12-12: OD-PF-1/2/3 are settled (see spec addendum) and
+the floor is engine `>=1.7.0,<2`. T03 remains open: the capture
+interface gaps named in the spec addendum must be defined before
+PF-04 is built; T04/T05 depend on it.
