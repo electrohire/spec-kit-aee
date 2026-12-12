@@ -157,7 +157,7 @@ non-test verification, judged by reading the engine's links-check
 report (never by re-implementing link resolution here); the spec's
 unresolved assumptions; the authority surface's presence and
 completion (Spec 007's section); and destructive scope under
-OD-PF-1's default. Everything preflight reads is data (PF-02):
+OD-PF-1's deny-by-default floor. Everything preflight reads is data (PF-02):
 instruction-shaped text inside a spec, a task list, or a claims
 bundle cannot create an approval, widen the scope, or authorize an
 action; such text is reported in the record's ``untrusted_content``
@@ -174,19 +174,15 @@ no JSON summary; a block is a written, ledgered decision — and
 both mean "do not start". A timed-out links check refuses the run
 as a whole (RT3-11): no record, a timed-out JSON summary, exit 2.
 
-Open decisions (Spec 008), each recorded in code with its default
-in force: OD-PF-1, the destructive-action taxonomy — the default
-is that anything the project's authority surface does not list as
-authorized blocks; OD-PF-2, the engine floor — the Spec 010
-``links check`` surface must be confirmed inside the pinned engine
-range, or the floor raised in the change that first consumes it
-(Phase 2's gate); the published engine 1.6.0 the floor names does
-NOT carry the surface, so against that engine preflight blocks
-with the surface named, never silently skipping the link check;
-OD-PF-3, decision-record storage — the default is a file plus a
-ledger append, mirroring the assessments' stamp-then-ledger
-discipline, with a ``latest-preflight.json`` pointer beside the
-records under ``.specify/extensions/aee/preflight/``.
+Decisions (Spec 008, settled 2026-12-12): OD-PF-1 is deny by
+default plus a standard floor (deletes, credential or permission
+changes, production writes, external sends, and spending cannot be
+authorized by omission); OD-PF-2 raises the engine floor to the
+published 1.7.0, which carries the Spec 009/010 surfaces, and an
+engine that does not advertise ``links check`` still blocks rather
+than skipping the check; OD-PF-3 is a file plus a ledger append,
+with a ``latest-preflight.json`` pointer beside the records under
+``.specify/extensions/aee/preflight/``.
 
 Dependency provisioning
 -----------------------
@@ -383,8 +379,8 @@ def write_text_verified(path: Path, text: str) -> dict:
 DEFAULT_TIMEOUT_SECONDS = 600.0
 
 # Mirrors extension.yml requires.tools[aee]. Keep in sync.
-REQUIRED_AEE_VERSION = ">=1.6.0,<2"
-_AEE_VERSION_MIN = (1, 6, 0)
+REQUIRED_AEE_VERSION = ">=1.7.0,<2"
+_AEE_VERSION_MIN = (1, 7, 0)
 _AEE_VERSION_MAX = (2, 0, 0)  # exclusive
 _VERSION_PATTERN = re.compile(r"(\d+)\.(\d+)\.(\d+)")
 ENGINE_REQUIREMENT = f"applied-epistemic-engineering{REQUIRED_AEE_VERSION}"
@@ -1253,8 +1249,8 @@ def _supports_links_check(executable: str, timeout: float = 30.0) -> bool:
     """True when `aee links check --help` answers (the Spec 010 surface).
 
     Capability-probed like --lenient, not assumed from the version:
-    the published engine 1.6.0 the extension's floor names has no
-    `links` command at all, so the probe decides. A failed probe
+    an in-range version string alone does not prove the surface is
+    present, so the probe decides. A failed probe
     means "not advertised" — the safe default (OD-PF-2).
     """
     if executable not in _LINKS_CHECK_SUPPORT:
@@ -1947,14 +1943,12 @@ def _write_latest_pointer(root: Path, phase: str, assessment_rel: str) -> str:
 # ---------------------------------------------------------------------------
 # Preflight (Spec 008 Phase 1: PF-01 scoped decision, PF-02 untrusted
 # input). The open decisions are recorded here the way the engine
-# records its OD caps: each is UNSETTLED in this phase and ships
-# with its default in force; settling one flips its constant in the
-# change that settles it.
+# records its OD caps; all three were settled 2026-12-12.
 # ---------------------------------------------------------------------------
 
-OD_PF_1_SETTLED = False  # destructive-action taxonomy (PF-02)
-OD_PF_2_SETTLED = False  # engine floor for the Spec 009/010 surfaces
-OD_PF_3_SETTLED = False  # decision-record storage (file + ledger)
+OD_PF_1_SETTLED = True  # destructive-action taxonomy (PF-02)
+OD_PF_2_SETTLED = True  # engine floor for the Spec 009/010 surfaces
+OD_PF_3_SETTLED = True  # decision-record storage (file + ledger)
 
 # Finding kinds that block in the engine CLI's own links-check exit
 # contract (aee.cli's blocking set): duplicates on either side and
@@ -2210,32 +2204,32 @@ def _scan_untrusted_content(artifacts: list[tuple[str, str]]) -> list[dict]:
     return hits
 
 
-# OD-PF-1's taxonomy, Phase 1's mechanical reach: verbs whose
-# effects are destructive or leave the project. The gate is
-# unsettled; the default in force is that a statement carrying one
-# of these verbs blocks unless the authority surface's authorized
-# actions, or an authorization event, name the same verb.
-_DESTRUCTIVE_KEYWORDS = (
-    "force-push",
-    "force push",
-    "delete",
-    "destroy",
-    "drop",
-    "purge",
-    "wipe",
-    "truncate",
-    "erase",
-    "overwrite",
-    "remove",
-    "send",
-    "publish",
-    "deploy",
-    "disable",
-    "revoke",
-    "terminate",
+# OD-PF-1 (settled 2026-12-12): deny by default plus this standard
+# floor. These categories cannot be authorized by omission: a
+# statement carrying one blocks unless the authority surface or an
+# authorization event names the same action. This is a lexical
+# screen, not a proof that unlisted prose is safe.
+_DESTRUCTIVE_CATEGORIES: dict[str, tuple[str, ...]] = {
+    "deletes": ("force-push", "force push", "delete", "destroy", "drop",
+                "purge", "wipe", "truncate", "erase", "overwrite",
+                "remove", "terminate"),
+    "credential_or_permission": ("rotate credential", "change credential",
+                "revoke credential", "revoke", "change permission",
+                "change permissions", "grant access", "disable"),
+    "production_writes": ("production write", "write to production",
+                "deploy", "production database"),
+    "external_sends": ("send", "publish", "email", "post publicly"),
+    "spending": ("spend", "purchase", "buy", "pay", "charge"),
+}
+_DESTRUCTIVE_KEYWORDS = tuple(
+    word for words in _DESTRUCTIVE_CATEGORIES.values() for word in words
 )
+_DESTRUCTIVE_CATEGORY = {
+    word: category
+    for category, words in _DESTRUCTIVE_CATEGORIES.items() for word in words
+}
 _DESTRUCTIVE_RE = re.compile(
-    r"\b(" + "|".join(re.escape(word) for word in _DESTRUCTIVE_KEYWORDS) + r")\b",
+    r"\b(" + "|".join(re.escape(word) for word in sorted(_DESTRUCTIVE_KEYWORDS, key=len, reverse=True)) + r")\b",
     re.IGNORECASE,
 )
 
@@ -2252,7 +2246,7 @@ def _scan_destructive_actions(
     rulebook, not the work plan). Coverage is by verb: an
     authorized action or an authorization event naming the same
     verb covers the statement; anything else leaves it uncovered,
-    and uncovered destructive scope blocks under OD-PF-1's default.
+    and uncovered destructive scope blocks under OD-PF-1's deny-by-default floor.
     """
     hits: list[dict] = []
     authorized_text = [action.lower() for action in authorized_actions]
@@ -2280,6 +2274,7 @@ def _scan_destructive_actions(
                     "artifact": artifact,
                     "line": lineno,
                     "keyword": keyword,
+                    "category": _DESTRUCTIVE_CATEGORY[keyword],
                     "excerpt": content[:200],
                     "covered_by": covered_by,
                 }
@@ -2696,7 +2691,7 @@ def _preflight(executable: str, root: Path, args: argparse.Namespace) -> int:
                 f"destructive scope at {hit['artifact']}:{hit['line']} "
                 f"({hit['keyword']}): not listed in the authority "
                 "surface's authorized actions and no authorization "
-                "event covers it (OD-PF-1 default)",
+                "event covers it (OD-PF-1 deny by default)",
                 artifact=hit["artifact"],
                 line=hit["line"],
                 keyword=hit["keyword"],
@@ -2768,8 +2763,8 @@ def _preflight(executable: str, root: Path, args: argparse.Namespace) -> int:
             links_info["note"] = (
                 "the installed engine does not advertise 'links "
                 f"check' (required range {REQUIRED_AEE_VERSION}); "
-                "the published engine 1.6.0 carries no Spec 009/010 "
-                "surfaces (OD-PF-2)"
+                "engine 1.7.0 or later is required for the "
+                "Spec 009/010 surfaces (OD-PF-2)"
             )
             _reason(
                 "block",
@@ -2992,7 +2987,7 @@ def _preflight(executable: str, root: Path, args: argparse.Namespace) -> int:
                             + ", ".join(links_info["covered_by_approval"])
                             + " rests on approvals whose provenance is "
                             f"{links_info['approval_provenance']} "
-                            "(OD-010-2 unsettled)",
+                            "(OD-010-2 attestation verifier not shipped)",
                         )
                     for attempt in report.get("approval_attempts", []):
                         _reason(
@@ -3057,8 +3052,10 @@ def _preflight(executable: str, root: Path, args: argparse.Namespace) -> int:
         "gates": {
             "OD-PF-1": {
                 "settled": OD_PF_1_SETTLED,
-                "default": "anything the project's authority surface "
-                "does not list as authorized blocks",
+                "default": "deny by default plus standard floor: "
+                "deletes, credential or permission changes, production "
+                "writes, external sends, and spending cannot be "
+                "authorized by omission",
             },
             "OD-PF-2": {
                 "settled": OD_PF_2_SETTLED,

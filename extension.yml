@@ -27,7 +27,9 @@ requires:
     # outcome from lane-1 facts alone (it no longer copies the
     # headline), adds the gate's --require-lane1-pass option, and
     # carries methodology 2.1 - the floor moves to it so engines
-    # whose lane 1 cannot show its own result are refused cleanly.
+    # whose lane 1 cannot show its own result are refused cleanly;
+    # 1.7.0 adds the Spec 009 execution-evidence and Spec 010
+    # links-check surfaces, so the floor moves to it (OD-PF-2).
     # Spec Kit installs no
     # Python packages, so the runner provisions this range itself into
     # .specify/extensions/aee/.runtime when the invoking Python lacks it,
@@ -35,7 +37,7 @@ requires:
     # `run_aee.py compose` runs there.
     - name: aee
       required: true
-      version: '>=1.6.0,<2'
+      version: '>=1.7.0,<2'
     # Spec Kit extension, not a shell executable. REQUIRED companion:
     # AEE is one evaluator among many by design, and its results are
     # composed through the common evaluator extension so every

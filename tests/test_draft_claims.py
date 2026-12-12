@@ -53,7 +53,7 @@ _STUB_AEE_EXE = """\
 import sys
 
 if sys.argv[1:] == ["--version"]:
-    print("aee 1.6.0")
+    print("aee 1.7.0")
     sys.exit(0)
 sys.exit(0)
 """
@@ -128,7 +128,7 @@ def _stub_env(tmp_path: Path) -> dict:
     env = install_stub_aee(tmp_path, _STUB_AEE_EXE)
     package = tmp_path / "stub-pkg" / "aee"
     package.mkdir(parents=True, exist_ok=True)
-    (package / "__init__.py").write_text('__version__ = "1.6.0"\n', encoding="utf-8")
+    (package / "__init__.py").write_text('__version__ = "1.7.0"\n', encoding="utf-8")
     (package / "extract.py").write_text(_STUB_EXTRACT, encoding="utf-8")
     env["PYTHONPATH"] = str(tmp_path / "stub-pkg")
     return env
@@ -348,7 +348,7 @@ def test_live_assess_stamps_and_verifies_with_new_engine(
     assert completed.returncode in (0, 1), completed.stderr
     payload = json.loads(completed.stdout)
     assessment = json.loads((live_project / payload["assessment"]).read_text())
-    assert assessment["metadata"]["engine_version"] == "1.6.0"  # the realigned engine (Spec 004 P5-E1)
+    assert assessment["metadata"]["engine_version"] == "1.7.0"  # published engine floor (Spec 008 OD-PF-2)
     assert assessment["metadata"]["extension_version"] == _extension_version()
     assert assessment["metadata"]["ledger"]["mode"] == "custom"
     verdict = payload["ledger_verification"]

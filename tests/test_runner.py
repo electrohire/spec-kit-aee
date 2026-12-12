@@ -139,7 +139,7 @@ from pathlib import Path
 
 args = sys.argv[1:]
 if args == ["--version"]:
-    print(os.environ.get("AEE_STUB_VERSION_TEXT", "aee 1.6.0"))
+    print(os.environ.get("AEE_STUB_VERSION_TEXT", "aee 1.7.0"))
     sys.exit(0)
 behavior = os.environ.get("AEE_STUB_BEHAVIOR", "ok")
 command = args[0] if args else ""
@@ -183,7 +183,7 @@ sys.exit(0)
 '''
 
 
-def _stub_env(tmp_path: Path, version: str = "1.6.0", behavior: str = "ok") -> dict:
+def _stub_env(tmp_path: Path, version: str = "1.7.0", behavior: str = "ok") -> dict:
     return install_stub_aee(
         tmp_path,
         _STUB_AEE,
@@ -350,7 +350,7 @@ def test_parse_aee_version(text: str, expected: tuple[int, int, int] | None) -> 
 
 @pytest.mark.parametrize(
     ("version", "ok"),
-    [((1, 6, 0), True), ((1, 9, 9), True), ((1, 5, 0), False), ((1, 4, 0), False), ((1, 0, 2), False), ((2, 0, 0), False)]  # floor moved to engine 1.6.0 (Spec 006): 1.5.x is now refused, as 1.4.0 was by Spec 004 P5-E1,
+    [((1, 7, 0), True), ((1, 9, 9), True), ((1, 6, 0), False), ((1, 5, 0), False), ((1, 4, 0), False), ((1, 0, 2), False), ((2, 0, 0), False)]  # floor moved to engine 1.7.0 (Spec 008 OD-PF-2): 1.6.x lacks Spec 009/010 surfaces,
 )
 def test_aee_version_range(version: tuple[int, int, int], ok: bool) -> None:
     assert run_aee._aee_version_satisfies(version) is ok
