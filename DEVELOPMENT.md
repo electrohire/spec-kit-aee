@@ -5,7 +5,7 @@ Fleet installs stay on Spec Kit **1.2.6** (owner Decision 7,
 tree, with AEE extension **1.7.0** and evaluator extension **1.1.2**.
 Separately, the development and acceptance locks
 (`requirements/dev.txt`, `requirements/acceptance.txt`) currently
-pin `specify-cli==1.4.4`, and the suite is tested against both
+pin `specify-cli==1.4.9`, and the suite is tested against both
 1.2.6 and the current lock. The lock pin is not a fleet upgrade.
 The compatible published engine tested is **1.7.0**.
 These are installed releases, not unreleased copies of this repository's code.
