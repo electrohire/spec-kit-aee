@@ -132,3 +132,74 @@ Append-only. 2026-12-20: record and manifest created at state candidate;
 Lane 1/Lane 2 and the two payload runs of sections 4–5 executed; checker
 leg held per B1. Amendments to this record are new dated entries here or
 new files, never rewrites of a filed entry.
+
+## Addendum — 2026-12-20 (B1 discharged; checker leg run)
+
+Owner approval: Tristen approved processing the cloned VEXA tree at
+`~/workspace/goals/spec-kit-aee-benchmark-benchmarking-and-efficiency-work/hidden_files/vexa-adoption-2026-12-20/vexa`
+on 2026-12-20 14:07 ET in the Spec-Kit AEE chat, scoped to running that
+tree's checker, its adoption test runner, and the shared canonicalization
+implementation against this manifest. Blocker B1 (section 7) is
+discharged by the runs below. Clone head verified immediately before the
+runs: `e8baa540125a43d5933d696be260226b4f042bf6` (exact pin), tree clean.
+
+### Checker (tools/adoption_check.py, from the pinned tree)
+
+- Run 1, on the manifest as filed at main `238815b…` (state candidate;
+  byte-identical copy verified, plain SHA-256
+  `79306029ce97d6b1a8b0ffc5e654e3b8ffda987a0c6af967c41d485926e1edb9`):
+  run ID `checker-20261220T190822Z`, payload exit **0**, payload verdict
+  **PASS**, failures [], gaps [].
+- Run 2, on this manifest after the state update below (state adopted):
+  payload exit **0**, payload verdict **PASS**, failures [], gaps [].
+- Wrapper result stated separately: direct shell invocation of the
+  pinned tree's script; no wrapper verdict is claimed beyond the payload
+  exit codes above. Raw outputs:
+  `raw/checker-output-2026-12-20.json` and
+  `raw/checker-output-adopted-2026-12-20.json` in the evidence packet.
+
+### Adoption test runner (run_adoption_tests.py, same tree)
+
+- Without a PCS path: **25/25 cases passed**; the PCS adapter leg
+  reported NO VERDICT (not run, not passed) and the runner's overall
+  verdict was NO VERDICT, payload exit **3**.
+- With `--pcs-path` at the PCS checkout verified at pin
+  `cf20a8afb02a08b45cfc156f0b8794c42aeae36b` (core file unmodified):
+  **36/36 cases passed**, overall verdict **PASS**, payload exit **0**.
+  This run includes the negative fixtures (adversarial and pcs-refusal
+  cases), all passing. Raw logs: `raw/adoption-tests-2026-12-20.log` and
+  `raw/adoption-tests-pcs-2026-12-20.log` in the evidence packet.
+- No test was weakened, skipped, or deleted to pass.
+
+### Canonical hash (shared implementation, no local reimplementation)
+
+Canonicalization used: the pinned VEXA tree's own shared implementation,
+`tools/validate_ledger.py` — strict load (`json_loads_strict`) followed by
+`json_dumps_exact` with `sort_keys=True`; SHA-256 over the UTF-8
+canonical text.
+
+- Manifest as filed (state candidate): canonical SHA-256
+  `69bf116e9535cd118c8fcbe370acce440c9f87b1089818e98faa3a4e10077045`
+  (canonical text 2,684 bytes, filed as
+  `raw/manifest-canonical-2026-12-20.json`).
+- This manifest as updated by this addendum (state adopted): canonical
+  SHA-256 `f2a6fa7ba75ef223883cc5991890ca1b5bb73b92b17c4188fc895a27d8bfd0c9`
+  (canonical text 3,466 bytes, filed as
+  `raw/manifest-adopted-canonical-2026-12-20.json`; plain byte SHA-256 of
+  the adopted manifest file as filed:
+  `de7d4c2363f7194064c7c5f3bc896c433f69d8ff3311363ca7e1a2cb696c5c28`).
+
+### State update
+
+The manifest state moves from **candidate** to **adopted**, on exactly
+this basis: checker payload PASS (exit 0) on the manifest as filed, the
+real payload run already on record in section 4 (Lane 2 full suite, exit
+0, run `lane2-pytest-20261220T1856Z`) and section 5, and checker payload
+PASS (exit 0) again on the adopted manifest. DIV-3's record text is
+updated in the manifest to reflect the computed canonical hash; DIV-1 and
+DIV-2 stand as filed. This addendum appends to the record; no filed entry
+above was rewritten.
+
+History: 2026-12-20 addendum — B1 discharged, checker PASS x2, test
+runner 25/25 (PCS leg NO VERDICT) and 36/36 PASS, canonical hashes
+computed, state candidate -> adopted.
